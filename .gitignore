@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.venv
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Evaluation runs (regenerate with tests/run_*_eval.py --output)
+artifacts/
+
+# Build output from .NET evaluation fixtures
+[Bb]in/
+[Oo]bj/
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+
+# Host-local tool state
+.claude/
+.playwright-mcp/

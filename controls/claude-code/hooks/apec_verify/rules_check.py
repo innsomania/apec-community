@@ -1,0 +1,144 @@
+"""Written rules enforced in code: no unasked tests, commit/push or system changes, no silent end, reply style."""
+
+import json
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+from .claim_check import _blocks, _entries, _is_prompt, _last_text, asked_for_tests, unquoted
+
+TEST_REASON = "Tests run only when the user asks. The user did not ask for tests in this turn; do not run them."
+GIT_REASON = "Commit, push and discarding changes need the user's request in this turn; ask first."
+SYSTEM_REASON = "System settings change only when the user asks for it in this turn; ask first."
+SILENT_REASON = "Reply to the user: say what you did, what is running, or what you need. Never end silently."
+TEST_COMMAND = re.compile(
+    r"^(?:\w+=\S*\s+)*(?:pytest|py\.test|python3?\s+-m\s+(?:unittest|pytest)|\S*run_all_checks\S*"
+    r"|python3?\s+\S*run_all_checks\S*|flutter\s+test|xcodebuild\b.*\btest\b|(?:npm|yarn|pnpm)\s+(?:run\s+)?test\b"
+    r"|go\s+test|cargo\s+test|swift\s+test|dotnet\s+test|gradle\s+test|\S*gradlew\s+test|mvn\s+test)\b")
+GIT_COMMAND = re.compile(
+    r"^(?:\w+=\S*\s+)*git\s+(?:-C\s+\S+\s+)?(?:commit|push|reset\s+--hard|clean\s+-\S*f|checkout\s+--\s"
+    r"|restore\b(?!.*--staged))")
+APPROVAL_WORDS = re.compile(r"\b(?:commit|push|merge|release|kur|kurulum|yayınla|yayinla|gönder|gonder)\b", re.I)
+GENERIC_WORDS = re.compile(r"\b(?:evet|yap|onay|onaylıyorum)\b", re.I)
+ASKED_WORDS = re.compile(r"\b(?:commit|push|merge|release|kur\b|kurul|yayınla|yayinla|gönder|gonder)", re.I)
+SYSTEM_COMMAND = re.compile(
+    r"^(?:\w+=\S*\s+)*(?:sudo\s+(?:(?:-[ugp]\s+\S+|-\S*)\s+)*(?:\w+=\S*\s+)*)?"
+    r"(?P<name>pmset(?!\s+-g)|nvram|csrutil|spctl|kextload|kextunload|tmutil|chflags"
+    r"|defaults(?=\s+(?:(?:-currentHost|-host\s+\S+)\s+)?(?:write|delete|import)\b)"
+    r"|systemsetup(?=.*\s-set)"
+    r"|networksetup(?=.*\s-(?:set|add|remove|create|delete))"
+    r"|scutil(?=.*\s--set\b)"
+    r"|launchctl(?=\s+(?:load|unload|bootstrap|bootout|enable|disable|kickstart)\b)"
+    r"|softwareupdate(?=.*\s(?:-i|--install))"
+    r"|diskutil(?=\s+(?:erase|partition|reformat))"
+    r"|sysctl(?=.*\s-w\b))(?=\s|$)")
+
+
+def _segments(command: str) -> list[str]:
+    return [part.strip() for part in re.split(r"&&|\|\||;|\||\n", command) if part.strip()]
+
+
+def _latest_prompt(event: dict[str, Any]) -> tuple[str, list[dict[str, Any]]] | None:
+    """Text of the latest real user prompt and the transcript entries before it, or None."""
+    transcript = event.get("transcript_path")
+    entries = _entries(transcript) if isinstance(transcript, str) and transcript else []
+    for index in range(len(entries or []) - 1, -1, -1):
+        entry = (entries or [])[index]
+        if not _is_prompt(entry):
+            continue
+        text = "\n".join(str(b.get("text", "")) for b in _blocks(entry)
+                         if isinstance(b, dict) and b.get("type") == "text")
+        if text.lstrip().startswith("<task-notification>"):
+            continue
+        return text, (entries or [])[:index]
+    return None
+
+
+def _approved(text: str, before: list[dict[str, Any]]) -> bool:
+    """A specific word approves alone; a generic yes-word only when the last assistant text mentions the action."""
+    if APPROVAL_WORDS.search(text):
+        return True
+    return bool(GENERIC_WORDS.search(text) and ASKED_WORDS.search(_last_text(before)))
+
+
+def command_reason(event: dict[str, Any]) -> str | None:
+    """Deny reason for an unasked test run, commit, push, discard or system change in a Bash call. Fails open."""
+    try:
+        if event.get("tool_name") != "Bash" or os.environ.get("APEC_WORKER") == "1":
+            return None
+        tool_input = event.get("tool_input")
+        command = tool_input.get("command") if isinstance(tool_input, dict) else None
+        if not isinstance(command, str):
+            return None
+        parts = _segments(command)
+        if any(TEST_COMMAND.match(part) for part in parts) and not asked_for_tests(event):
+            return TEST_REASON
+        if any(GIT_COMMAND.match(part) for part in parts):
+            prompt = _latest_prompt(event)
+            if prompt is None or not _approved(*prompt):
+                return GIT_REASON
+        names = [match["name"] for match in map(SYSTEM_COMMAND.match, parts) if match]
+        if names:
+            prompt = _latest_prompt(event)
+            if prompt is None or (not _approved(*prompt)
+                                  and any(name not in prompt[0].lower() for name in names)):
+                return SYSTEM_REASON
+        return None
+    except Exception:  # noqa: BLE001 - fail open
+        return None
+
+
+def _reply(event: dict[str, Any]) -> str | None:
+    reply = event.get("last_assistant_message")
+    if isinstance(reply, str) and reply.strip():
+        return reply
+    transcript = event.get("transcript_path")
+    entries = _entries(transcript) if isinstance(transcript, str) and transcript else None
+    if entries is None:
+        return reply if isinstance(reply, str) else None
+    return _last_text(entries)
+
+
+def silent_end(event: dict[str, Any]) -> str | None:
+    """Block reason when the final reply is empty or "No response requested". Fails open."""
+    try:
+        if event.get("hook_event_name") != "Stop" or os.environ.get("APEC_WORKER") == "1":
+            return None
+        if event.get("stop_hook_active"):
+            return None
+        text = _reply(event)
+        if text is None:
+            return None
+        return SILENT_REASON if not text.strip() or "no response requested" in text.lower() else None
+    except Exception:  # noqa: BLE001 - fail open
+        return None
+
+
+def style_reason(event: dict[str, Any]) -> str | None:
+    """Block reason when the reply breaks the user's ~/.apec/reply.json prefix or banned phrases. Fails open."""
+    try:
+        if event.get("hook_event_name") != "Stop" or os.environ.get("APEC_WORKER") == "1":
+            return None
+        if event.get("stop_hook_active"):
+            return None
+        path = Path(os.environ.get("APEC_REPLY_CONFIG") or Path.home() / ".apec" / "reply.json")
+        config = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(config, dict):
+            return None
+        text = _reply(event)
+        if not text or not text.strip():
+            return None
+        prefix = config.get("prefix")
+        if isinstance(prefix, str) and prefix:
+            head = re.sub(r"^[\s#*_>`-]+", "", text)
+            if not head.lower().startswith(prefix.lower()):
+                return f'Start the reply with "{prefix}".'
+        banned = config.get("banned")
+        lowered = unquoted(text).lower()
+        for phrase in banned if isinstance(banned, list) else []:
+            if isinstance(phrase, str) and phrase and phrase.lower() in lowered:
+                return f'Do not say "{phrase}".'
+        return None
+    except Exception:  # noqa: BLE001 - fail open (missing or invalid config included)
+        return None
