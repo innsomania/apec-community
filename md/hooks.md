@@ -10,7 +10,7 @@
 - Review: `require_review()`, `record_review()`, `reviewer_verdict()`, agent `apec-reviewer`.
 - Tamper check: `control_digest()`, `tampered_controls()`.
 - Git tree without `.apec`: `plan_gate_only()` marks approval if only PLAN.md changed; never blocks.
-- Approval: `is_short_approval()`: ≤12 words, no "?", every word an `APPROVAL_WORDS` or `APPROVAL_FILLER` word, at least one approval word, no `STOP_WORDS` word.
+- Approval: `is_short_approval()`: ≤12 words, no "?", only `APPROVAL_WORDS`/`APPROVAL_FILLER` words, ≥1 approval word, no `STOP_WORDS`.
 - Plan waiting: edit only PLAN.md, .apec/tasks/, Claude plan/memory files; Bash per `read_only_command()` (`READ_ONLY`: `cd`, read-only git, non-writing `sed -n`).
 - `snapshot()` skips `CACHE_DIRS`, .pyc.
 - `command_reason()` denies unasked: tests; `git commit`, `push`, `reset --hard`, `clean -f`, `checkout --`, `restore`; `SYSTEM_COMMAND` (`pmset` except `-g`, `defaults write`, also `sudo`).
