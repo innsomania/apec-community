@@ -648,6 +648,18 @@ class VerifyHookTests(unittest.TestCase):
         for command in ("git diff", "ls -la | wc -l", "git status; pwd"):
             self.assertIsNone(self.bash(command), command)
 
+    def test_unfinished_plan_listing_commit_approves_commit(self):
+        """An approved, unfinished plan whose tasks say "Commit, push" needs no second approval word."""
+        path = Path(self.temp.name) / "midturn.jsonl"
+        lines = [{"type": "user", "message": {"role": "user", "content": "bir de log satirini kisalt"}}]
+        path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+        plan = "# Plan: x\nStage: {}\n\n## Tasks\n- [ ] Commit, push, install.py release\n\n## Log\n"
+        for stage, allowed in (("Coding", True), ("Done", False)):
+            (self.project / "PLAN.md").write_text(plan.format(stage))
+            result = self.hook("guard", hook_event_name="PreToolUse", tool_name="Bash",
+                               tool_input={"command": "git commit -m x"}, transcript_path=str(path))
+            self.assertEqual(not self.denied(result), allowed, stage)
+
     def check_subagent_plan_only_stop_sets_no_marker(self):
         self.plan_waiting()
         self.hook("stop", hook_event_name="SubagentStop", agent_type="apec-coding")

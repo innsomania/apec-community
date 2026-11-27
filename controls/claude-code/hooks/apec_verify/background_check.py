@@ -21,6 +21,7 @@ HEAVY_MARKERS = ("simctl boot", "open -a simulator", "emulator -avd", "flutter r
 ID_PATTERN = re.compile(r"(?:with ID|\(ID|agentId|task_id|task id)\s*[:=]?\s*[:]?\s*([A-Za-z0-9_-]{6,})", re.I)
 ASYNC_AGENT = "Async agent launched successfully"
 MAX_AGE = timedelta(hours=2)
+STOP_TOOLS = ("TaskStop", "KillShell", "KillBash")  # a stopped job sends no completion notice
 DENIAL_PATTERN = re.compile(r"hook (?:error|denied|blocked)|PreToolUse:\w+ hook|"
                             r"is still running\. Wait for it to finish first", re.I)
 DONE_PATTERN = re.compile(r"<task-notification>(.*?)</task-notification>", re.S)
@@ -44,10 +45,25 @@ def _jobs(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Background jobs in order: label, tool-use id, task id (or ""), start index, started and finished flags."""
     jobs: dict[str, dict[str, Any]] = {}
     agents: dict[str, str] = {}
+    stops: dict[str, str] = {}  # stop call's tool-use id -> id of the job it stops
     for index, entry in enumerate(entries):
         stamp = entry.get("timestamp")
         for block in _blocks(entry):
             if not isinstance(block, dict):
+                continue
+            if block.get("type") == "tool_use" and block.get("name") in STOP_TOOLS \
+                    and isinstance(block.get("input"), dict):
+                given = block["input"]
+                target = given.get("task_id") or given.get("shell_id") or given.get("bash_id")
+                if target:
+                    stops[str(block.get("id"))] = str(target)
+                continue
+            if block.get("type") == "tool_result" and str(block.get("tool_use_id")) in stops:
+                if block.get("is_error") is not True:
+                    target = stops[str(block["tool_use_id"])]
+                    for job in jobs.values():
+                        if target in (job["task"], job["tool"]):
+                            job["done"] = True
                 continue
             if block.get("type") == "tool_use" and isinstance(block.get("input"), dict) \
                     and block["input"].get("description"):

@@ -63,6 +63,16 @@ class BackgroundCheckTests(unittest.TestCase):
     def test_stop_passes_after_completion(self):
         self.assertIsNone(self.run_stop([PROMPT, START, RESULT, DONE, TEXT]))
 
+    def test_stopped_job_is_not_running(self):
+        call = {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "tu2", "name": "TaskStop", "input": {"task_id": "bg123abc"}}]}}
+        stopped = {"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "tu2",
+             "content": json.dumps({"message": "Successfully stopped task: bg123abc (sleep 99)"})}]}}
+        entries = [PROMPT, START, RESULT, call, stopped, TEXT]
+        self.assertIsNone(self.run_guard("xcrun simctl boot X", entries))
+        self.assertIsNone(self.run_stop(entries))
+
     def test_stop_hook_active_passes(self):
         self.assertIsNone(self.run_stop([PROMPT, START, RESULT, TEXT], stop_hook_active=True))
 

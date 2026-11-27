@@ -1,4 +1,7 @@
-"""Written rules enforced in code: no unasked tests, commit/push or system changes, no silent end, reply style."""
+"""Written rules enforced in code: no unasked tests, commit/push or system changes, no silent end, reply style.
+
+An unfinished PLAN.md plan whose tasks name commit/push/kur approves commit and push (not system changes).
+"""
 
 import json
 import os
@@ -6,7 +9,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .claim_check import _blocks, _entries, _is_prompt, _last_text, asked_for_tests, unquoted
+from .claim_check import (PLAN, PLAN_HEADING, _blocks, _entries, _is_prompt, _last_plan_tasks, _last_text,
+                          asked_for_tests, git_top, unquoted)
 
 TEST_REASON = "Tests run only when the user asks. The user did not ask for tests in this turn; do not run them."
 GIT_REASON = "Commit, push and discarding changes need the user's request in this turn; ask first."
@@ -33,6 +37,7 @@ SYSTEM_COMMAND = re.compile(
     r"|softwareupdate(?=.*\s(?:-i|--install))"
     r"|diskutil(?=\s+(?:erase|partition|reformat))"
     r"|sysctl(?=.*\s-w\b))(?=\s|$)")
+STAGE_LINE = re.compile(r"^Stage:\s*(.*)$", re.M)
 
 
 def _segments(command: str) -> list[str]:
@@ -55,8 +60,29 @@ def _latest_prompt(event: dict[str, Any]) -> tuple[str, list[dict[str, Any]]] | 
     return None
 
 
+def _plan_open(cwd: str) -> bool:
+    """True when the last "# Plan:" in PLAN.md has no "Stage: Done" line; False when there is no plan."""
+    try:
+        text = ((git_top(cwd) or Path(cwd)) / PLAN).read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return False
+    starts = [match.start() for match in PLAN_HEADING.finditer(text)]
+    if not starts:
+        return False
+    stage = STAGE_LINE.search(text[starts[-1]:])
+    return not (stage and stage.group(1).strip().lower().startswith("done"))
+
+
+def _plan_approves(cwd: str) -> bool:
+    """True when the last PLAN.md plan is not done and its tasks name commit, push, release or kur."""
+    return _plan_open(cwd) and bool(ASKED_WORDS.search(_last_plan_tasks(cwd)))
+
+
 def _approved(text: str, before: list[dict[str, Any]]) -> bool:
-    """A specific word approves alone; a generic yes-word only when the last assistant text mentions the action."""
+    """A specific word approves alone; a generic yes-word only when the last assistant text mentions the action.
+
+    Commit and push are also approved by an unfinished plan that lists them (see command_reason).
+    """
     if APPROVAL_WORDS.search(text):
         return True
     return bool(GENERIC_WORDS.search(text) and ASKED_WORDS.search(_last_text(before)))
@@ -76,7 +102,7 @@ def command_reason(event: dict[str, Any]) -> str | None:
             return TEST_REASON
         if any(GIT_COMMAND.match(part) for part in parts):
             prompt = _latest_prompt(event)
-            if prompt is None or not _approved(*prompt):
+            if (prompt is None or not _approved(*prompt)) and not _plan_approves(event.get("cwd") or os.getcwd()):
                 return GIT_REASON
         names = [match["name"] for match in map(SYSTEM_COMMAND.match, parts) if match]
         if names:
