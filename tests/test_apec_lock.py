@@ -55,6 +55,12 @@ class HeavyLockTests(unittest.TestCase):
         with apec_lock.heavy_lock(0, "after") as held:
             self.assertTrue(held)
 
+    def test_stale_label_without_a_held_lock_reads_as_empty(self) -> None:
+        apec_lock.lock_path().write_text("apec worker heavy X (pid 999999)\n", encoding="utf-8")
+        self.assertEqual(apec_lock.holder(), "")
+        with apec_lock.heavy_lock(1, "live"):
+            self.assertIn("live", apec_lock.holder())
+
 
 if __name__ == "__main__":
     unittest.main()

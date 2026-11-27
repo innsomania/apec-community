@@ -27,6 +27,8 @@ neither permissions nor guaranteed enforcement.
   at its official source (never from memory), and offer
   the upgrade as a separate task. Do not upgrade unasked.
 - A trusted stop or pause means stop immediately: no further command or check.
+  Work the user stopped is not a failure; do not restart it, also after a
+  resume, until the user says to continue.
 - Do not commit, publish, discard changes, or repair infrastructure without
   authorization.
 - When the machine cannot meet a requirement (old tool, old OS, missing

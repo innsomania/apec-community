@@ -657,6 +657,17 @@ class VerifyHookTests(unittest.TestCase):
         for command in ('grep "a|b" README.md; rm x', "ls\nrm x", 'cat "a>b"'):
             self.assertTrue(self.denied(self.bash(command)), command)
 
+    def test_approval_needs_every_word_to_be_approval_or_filler(self):
+        """A complaint or a new request that only contains an approval word is not an approval."""
+        sys.path.insert(0, str(HOOK.parent))
+        self.addCleanup(sys.path.remove, str(HOOK.parent))
+        from apec_verify.baseline import is_short_approval
+        for prompt in ("yap", "Evet devam et", "dostum devam", "tamam lütfen"):
+            self.assertTrue(is_short_approval(prompt), prompt)
+        for prompt in ("kardes ben artik hatalari kabul edemiyorum malesef", "devam et ama önce testleri sil",
+                       "kabul edemem"):
+            self.assertFalse(is_short_approval(prompt), prompt)
+
     def test_unfinished_plan_listing_commit_approves_commit(self):
         """An approved, unfinished plan whose tasks say "Commit, push" needs no second approval word."""
         path = Path(self.temp.name) / "midturn.jsonl"

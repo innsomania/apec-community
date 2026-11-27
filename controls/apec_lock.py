@@ -19,11 +19,31 @@ def lock_path() -> Path:
 
 
 def holder() -> str:
-    """The label and pid of the job holding the lock, or an empty string."""
+    """The label and pid of the job holding the lock, or an empty string.
+
+    A leftover label with no live lock (a killed holder) reads as "".
+    """
+    path = lock_path()
     try:
-        return lock_path().read_text(encoding="utf-8").strip()
+        label = path.read_text(encoding="utf-8").strip()
     except OSError:
         return ""
+    if not label or fcntl is None:
+        return label
+    try:
+        stream = open(path, encoding="utf-8")  # noqa: SIM115
+    except OSError:
+        return ""
+    try:
+        try:
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return label  # someone holds the lock
+        with contextlib.suppress(OSError):
+            fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+        return ""  # nobody holds it: the label is stale
+    finally:
+        stream.close()
 
 
 @contextlib.contextmanager

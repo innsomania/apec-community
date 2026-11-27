@@ -60,6 +60,7 @@ A plan of a few lines (large work), or a short report: what changed, the check y
 Opus is never a worker.
 
 ## Worker failure
+- A worker ended by the user's stop or interrupt is not a failure: do not retry or restart it, also not on resume; start it again only when the user says to continue.
 - First failure or limit: report it with the result file path.
 - Retry at most once, and only when the cause is clear and fixed (for example a wrong path in the task file). Say that you retried.
 - Second failure: stop and ask the user.

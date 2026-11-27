@@ -247,14 +247,19 @@ APPROVAL_WORDS = {"yap", "tamam", "evet", "olur", "devam", "onay", "onaylıyorum
                   "onar", "düzelt", "duzelt", "uygula", "başla", "basla", "et", "dene", "bitir", "optimize"}
 STOP_WORDS = {"iptal", "dur", "durdur", "vazgeç", "vazgec", "hayır", "hayir", "yapma", "bekle", "no", "stop",
               "cancel", "wait", "don't", "dont"}
+APPROVAL_FILLER = {"dostum", "kardeş", "kardes", "abi", "hadi", "lütfen", "lutfen", "o", "zaman", "şimdi", "simdi",
+                   "artık", "artik", "ve", "de", "da", "bu", "şekilde", "sekilde", "hepsini", "hepsi", "plan",
+                   "planı", "plani", "ediyorum", "edin", "edelim", "ver", "go", "do", "it", "please", "then", "now",
+                   "let's", "lets", "and", "the", "all", "good", "great", "iyi", "güzel", "guzel", "süper", "super"}
 
 
 def is_short_approval(prompt: str) -> bool:
-    """A reply of at most 12 words, without "?", that contains a whole approval word ("yap", "onar", ...) and
-    no stop or negation word ("iptal", "no", "don't", ...)."""
+    """A reply of at most 12 words, without "?", that contains a whole approval word ("yap", "onar", ...),
+    no stop or negation word ("iptal", "no", "don't", ...), and every word an approval or filler word."""
     words = [word.strip(".,!?;:\"'()[]-").replace("İ", "i").replace("’", "'").lower() for word in prompt.split()]
     return ("?" not in prompt and 0 < len(words) <= 12 and any(word in APPROVAL_WORDS for word in words)
-            and not any(word in STOP_WORDS for word in words))
+            and not any(word in STOP_WORDS for word in words)
+            and all(word in APPROVAL_WORDS or word in APPROVAL_FILLER for word in words))
 
 
 def last_assistant_text(transcript_path: object) -> str:
