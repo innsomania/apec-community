@@ -648,6 +648,15 @@ class VerifyHookTests(unittest.TestCase):
         for command in ("git diff", "ls -la | wc -l", "git status; pwd"):
             self.assertIsNone(self.bash(command), command)
 
+    def test_quoted_operators_do_not_split_a_read_only_command(self):
+        """While a plan waits, an operator inside quotes keeps the command read-only; real operators still split."""
+        self.plan_waiting()
+        self.assertIsNone(self.hook("stop", hook_event_name="Stop"))
+        for command in ('grep -E "a|b" README.md', "grep 'x;y' README.md", 'grep -n "a&&b" README.md | head -3'):
+            self.assertIsNone(self.bash(command), command)
+        for command in ('grep "a|b" README.md; rm x', "ls\nrm x", 'cat "a>b"'):
+            self.assertTrue(self.denied(self.bash(command)), command)
+
     def test_unfinished_plan_listing_commit_approves_commit(self):
         """An approved, unfinished plan whose tasks say "Commit, push" needs no second approval word."""
         path = Path(self.temp.name) / "midturn.jsonl"
@@ -659,6 +668,16 @@ class VerifyHookTests(unittest.TestCase):
             result = self.hook("guard", hook_event_name="PreToolUse", tool_name="Bash",
                                tool_input={"command": "git commit -m x"}, transcript_path=str(path))
             self.assertEqual(not self.denied(result), allowed, stage)
+
+    def test_plan_only_turn_arms_the_gate_only_for_a_waiting_plan(self):
+        """Writing to an approved or finished plan does not arm the approval gate; a new plan does."""
+        self.git_init()
+        plan = "# Plan: x\nStage: {}\n\n## Log\n- {}\n"
+        for stage, armed in (("Done", False), ("Coding 2/3", False), ("Plan approval", True)):
+            self.hook("baseline", hook_event_name="UserPromptSubmit", prompt="add a feature")
+            (self.project / "PLAN.md").write_text(plan.format(stage, stage))
+            self.assertIsNone(self.hook("stop", hook_event_name="Stop"))
+            self.assertEqual(self.denied(self.bash("pytest")), armed, stage)
 
     def check_subagent_plan_only_stop_sets_no_marker(self):
         self.plan_waiting()

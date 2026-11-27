@@ -155,6 +155,17 @@ def _last_plan_tasks(cwd: str) -> str:
     return tasks.group(1) if tasks else ""
 
 
+def last_plan_waits(cwd: str | Path) -> bool:
+    """True unless the last "# Plan:" in PLAN.md (git top of cwd, else cwd) is at Done, Coding, Check or Review."""
+    try:
+        text = ((git_top(cwd) or Path(cwd)) / PLAN).read_text(encoding="utf-8")
+        starts = [match.start() for match in PLAN_HEADING.finditer(text)]
+        stage = re.search(r"^Stage:[ \t]*(.*)$", text[starts[-1]:], re.M) if starts else None
+        return not (stage and stage.group(1).strip().lower().startswith(("done", "coding", "check", "review")))
+    except Exception:  # noqa: BLE001 - fail open: keep arming the gate
+        return True
+
+
 def asked_for_tests(event: dict[str, Any]) -> bool:
     """True when the user asks for tests or verification. Fails toward False.
 

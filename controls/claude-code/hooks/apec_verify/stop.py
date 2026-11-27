@@ -19,7 +19,7 @@ from .baseline import (
     map_problems,
     tampered_controls,
 )
-from .claim_check import PLAN_HEADING, asked_for_tests
+from .claim_check import PLAN_HEADING, asked_for_tests, last_plan_waits
 from .notify import notify
 from .output import OUTPUT, emit
 from .rules_check import silent_end, style_reason
@@ -48,7 +48,7 @@ def plan_gate_only(event: dict[str, Any], session_id: str, skip_verify: bool) ->
     if top is None or skip_verify:
         return
     snap = read_state(state_path(session_id, top)).get("snapshot")
-    if snap is not None and turn_changes(top, snap) == [PLAN]:
+    if snap is not None and turn_changes(top, snap) == [PLAN] and last_plan_waits(top):
         approval = approval_path(session_id)
         approval.parent.mkdir(parents=True, exist_ok=True)
         approval.write_text("plan", encoding="utf-8")
@@ -152,8 +152,8 @@ def check_stop(event: dict[str, Any]) -> None:
              + "\nUpdate the \"Where things are\" section to match the code, then finish again.")
         return
     if turn_changes(root, state.get("snapshot")) == [PLAN]:
-        # A plan-only turn waits for the user's answer; nothing is verified or reviewed.
-        if not skip_verify:
+        # A plan-only turn is not verified or reviewed; the marker is set only when the last plan waits for approval.
+        if not skip_verify and last_plan_waits(root):
             approval = approval_path(session_id)
             approval.parent.mkdir(parents=True, exist_ok=True)
             approval.write_text("plan", encoding="utf-8")  # the guard now blocks work until the user approves

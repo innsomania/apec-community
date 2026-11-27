@@ -1,7 +1,6 @@
 """Guard: pre-tool-use edit/refusal logic."""
 
 import os
-import re
 import shlex
 from pathlib import Path
 from typing import Any
@@ -94,14 +93,30 @@ def read_only_sed(args: list[str]) -> bool:
 
 
 def read_only_command(command: str) -> bool:
-    """True when every part of a shell command only reads (cd, ls, cat, grep, sed -n, git status, ...)."""
+    """True when every part of a shell command only reads (cd, ls, cat, grep, sed -n, git status, ...).
+
+    Operators inside quotes do not split the command."""
     if ">" in command or "$(" in command or "`" in command:
         return False
-    for part in re.split(r"&&|\|\||;|\||&|\n", command):
+    parts: list[list[str]] = []
+    for line in command.split("\n"):
+        lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
         try:
-            words = shlex.split(part)
+            tokens = list(lexer)
         except ValueError:
             return False
+        part: list[str] = []
+        for token in tokens:
+            if token in ("&&", "||", ";", "|", "&"):
+                parts.append(part)
+                part = []
+            elif token and all(char in lexer.punctuation_chars for char in token):
+                return False  # subshells and redirections are not read-only
+            else:
+                part.append(token)
+        parts.append(part)
+    for words in parts:
         if not words:
             continue
         name, rest = words[0], words[1:]
