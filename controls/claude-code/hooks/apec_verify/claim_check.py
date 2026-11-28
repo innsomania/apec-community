@@ -166,12 +166,23 @@ def last_plan_waits(cwd: str | Path) -> bool:
         return True
 
 
+def _plan_in_progress(cwd: str | Path) -> bool:
+    """True when the last "# Plan:" in PLAN.md (git top of cwd, else cwd) is at Coding, Check or Review."""
+    try:
+        text = ((git_top(cwd) or Path(cwd)) / PLAN).read_text(encoding="utf-8")
+        starts = [match.start() for match in PLAN_HEADING.finditer(text)]
+        stage = re.search(r"^Stage:[ \t]*(.*)$", text[starts[-1]:], re.M) if starts else None
+        return bool(stage and stage.group(1).strip().lower().startswith(("coding", "check", "review")))
+    except Exception:  # noqa: BLE001 - fail toward False
+        return False
+
+
 def asked_for_tests(event: dict[str, Any]) -> bool:
     """True when the user asks for tests or verification. Fails toward False.
 
     That is: the latest real user prompt or a later AskUserQuestion answer has a test word, or that prompt is
     a short approval and the last PLAN.md plan's tasks or the assistant text before the prompt proposes one
-    (narrower words, negated lines skipped).
+    (narrower words, negated lines skipped); any other prompt when an in-progress plan's tasks propose one.
     """
     try:
         transcript = event.get("transcript_path")
@@ -186,9 +197,10 @@ def asked_for_tests(event: dict[str, Any]) -> bool:
                 continue
             if _mentions_tests(text) or _mentions_tests(_answers(entries[index + 1:])):
                 return True
+            cwd = event.get("cwd") or os.getcwd()
             if not is_short_approval(text):
-                return False
-            return (_proposes_tests(_last_plan_tasks(event.get("cwd") or os.getcwd()))
+                return _plan_in_progress(cwd) and _proposes_tests(_last_plan_tasks(cwd))
+            return (_proposes_tests(_last_plan_tasks(cwd))
                     or _proposes_tests(_last_text(entries[:index])))
         return False
     except Exception:  # noqa: BLE001 - fail toward not running tests

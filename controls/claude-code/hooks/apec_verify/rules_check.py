@@ -1,6 +1,7 @@
 """Written rules enforced in code: no unasked tests, commit/push or system changes, no silent end, reply style.
 
 An unfinished PLAN.md plan whose tasks name commit/push/kur approves commit and push (not system changes).
+So does a Done plan with such tasks that this session's transcript wrote (fixing a check of that plan).
 """
 
 import json
@@ -9,8 +10,18 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .claim_check import (PLAN, PLAN_HEADING, _blocks, _entries, _is_prompt, _last_plan_tasks, _last_text,
-                          asked_for_tests, git_top, unquoted)
+from .claim_check import (
+    PLAN,
+    PLAN_HEADING,
+    _blocks,
+    _entries,
+    _is_prompt,
+    _last_plan_tasks,
+    _last_text,
+    asked_for_tests,
+    git_top,
+    unquoted,
+)
 
 TEST_REASON = "Tests run only when the user asks. The user did not ask for tests in this turn; do not run them."
 GIT_REASON = "Commit, push and discarding changes need the user's request in this turn; ask first."
@@ -73,9 +84,42 @@ def _plan_open(cwd: str) -> bool:
     return not (stage and stage.group(1).strip().lower().startswith("done"))
 
 
-def _plan_approves(cwd: str) -> bool:
-    """True when the last PLAN.md plan is not done and its tasks name commit, push, release or kur."""
-    return _plan_open(cwd) and bool(ASKED_WORDS.search(_last_plan_tasks(cwd)))
+def _plan_heading(cwd: str) -> str:
+    """The last "# Plan: <title>" line in PLAN.md, or "" when there is none or it cannot be read."""
+    try:
+        text = ((git_top(cwd) or Path(cwd)) / PLAN).read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return ""
+    starts = [match.start() for match in PLAN_HEADING.finditer(text)]
+    return text[starts[-1]:].splitlines()[0].strip() if starts else ""
+
+
+def _session_wrote(transcript: Any, heading: str) -> bool:
+    """True when an assistant tool_use in the transcript has a string input value containing heading."""
+    entries = _entries(transcript) if isinstance(transcript, str) and transcript else None
+    for entry in entries or []:
+        if entry.get("type") != "assistant":
+            continue
+        for block in _blocks(entry):
+            if not (isinstance(block, dict) and block.get("type") == "tool_use"):
+                continue
+            values = block.get("input")
+            if isinstance(values, dict) and any(isinstance(v, str) and heading in v for v in values.values()):
+                return True
+    return False
+
+
+def _plan_approves(cwd: str, event: dict[str, Any]) -> bool:
+    """True when the last plan's tasks name commit/push/release/kur and it is open, or Done and written here."""
+    try:
+        if not ASKED_WORDS.search(_last_plan_tasks(cwd)):
+            return False
+        if _plan_open(cwd):
+            return True
+        heading = _plan_heading(cwd)
+        return bool(heading) and _session_wrote(event.get("transcript_path"), heading)
+    except Exception:  # noqa: BLE001 - fail toward deny
+        return False
 
 
 def _approved(text: str, before: list[dict[str, Any]]) -> bool:
@@ -102,7 +146,8 @@ def command_reason(event: dict[str, Any]) -> str | None:
             return TEST_REASON
         if any(GIT_COMMAND.match(part) for part in parts):
             prompt = _latest_prompt(event)
-            if (prompt is None or not _approved(*prompt)) and not _plan_approves(event.get("cwd") or os.getcwd()):
+            cwd = event.get("cwd") or os.getcwd()
+            if (prompt is None or not _approved(*prompt)) and not _plan_approves(cwd, event):
                 return GIT_REASON
         names = [match["name"] for match in map(SYSTEM_COMMAND.match, parts) if match]
         if names:

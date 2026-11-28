@@ -680,6 +680,33 @@ class VerifyHookTests(unittest.TestCase):
                                tool_input={"command": "git commit -m x"}, transcript_path=str(path))
             self.assertEqual(not self.denied(result), allowed, stage)
 
+    def test_in_progress_plan_allows_its_own_test_after_a_new_rule(self):
+        """A new user rule mid-plan does not deny the in-progress plan's own check; waiting or done plans do."""
+        path = Path(self.temp.name) / "rule.jsonl"
+        lines = [{"type": "user", "message": {"role": "user", "content": "bir kural daha: gereksiz soru sorma"}}]
+        path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+        plan = ("# Plan: x\nStage: {}\n\n## Tasks\n- [ ] Fix (check: `python3 -m unittest tests.test_verify_hook`)\n"
+                "\n## Log\n")
+        for stage, allowed in (("Coding 1/2", True), ("Done", False), ("Plan approval", False)):
+            (self.project / "PLAN.md").write_text(plan.format(stage))
+            result = self.hook("guard", hook_event_name="PreToolUse", tool_name="Bash",
+                               tool_input={"command": "pytest"}, transcript_path=str(path))
+            self.assertEqual(not self.denied(result), allowed, stage)
+
+    def test_done_plan_written_this_session_approves_commit(self):
+        """A Done plan listing "Commit, push" approves a commit only when this session wrote that plan."""
+        (self.project / "PLAN.md").write_text("# Plan: x\nStage: Done\n\n## Tasks\n- [x] Commit, push\n\n## Log\n")
+        prompt = {"type": "user", "message": {"role": "user", "content": "bir kural daha"}}
+        wrote = {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t1", "name": "Write",
+             "input": {"file_path": "PLAN.md", "content": "# Plan: x\nStage: Coding\n"}}]}}
+        for lines, allowed in (([prompt, wrote], True), ([prompt], False)):
+            path = Path(self.temp.name) / "done.jsonl"
+            path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+            result = self.hook("guard", hook_event_name="PreToolUse", tool_name="Bash",
+                               tool_input={"command": "git commit -m x"}, transcript_path=str(path))
+            self.assertEqual(not self.denied(result), allowed, len(lines))
+
     def test_plan_only_turn_arms_the_gate_only_for_a_waiting_plan(self):
         """Writing to an approved or finished plan does not arm the approval gate; a new plan does."""
         self.git_init()
