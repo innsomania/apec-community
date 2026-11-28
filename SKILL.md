@@ -34,6 +34,9 @@ neither permissions nor guaranteed enforcement.
 - When the machine cannot meet a requirement (old tool, old OS, missing
   package), first adapt the work to what is installed and continue. Report the
   blocker and stop only when no local fix exists.
+- Before handing a step to the user, try every allowed local fix yourself. If
+  a step only the user can do remains, give one paste-able command, never a
+  multi-step manual task.
 - Never promise later work or a later report ("I will check when it
   finishes"). Wait for running work in the same turn, or say plainly it is not
   done. Report failures (limits, timeouts) with their evidence.

@@ -32,6 +32,7 @@ The APEC hook enforces the approval gate in code. After a plan-only turn, edits 
 
 ## If something is missing or fails
 - Missing decision: ask the user, with options.
+- A step only the user can do: first try every allowed local fix; then give one paste-able command, never a multi-step manual task.
 - Worker fails or hits a limit: say so, name its result file, do not retry silently.
 - Reviewer answers FAIL: send the listed deviations back to `apec-coding`, then review again.
 - You are not the main session agent: say so and stop, because subagents cannot start other subagents.
