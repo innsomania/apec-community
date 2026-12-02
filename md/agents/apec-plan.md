@@ -38,6 +38,7 @@ The user's request verbatim, the project path, and the evidence the delegation m
 - One topic per task. If a task needs "and", split it.
 - Order tasks by dependency: a task comes after what it needs.
 - Two tasks never change the same file in parallel. Make them sequential or merge them.
+- Each task ends with "commit and push" to the plan branch `apec/<short-plan-name>`; the last step is "merge to main and push".
 - Each task has a check that can pass or fail on its own.
 
 ## Role selection

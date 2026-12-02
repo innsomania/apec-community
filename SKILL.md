@@ -30,7 +30,11 @@ neither permissions nor guaranteed enforcement.
   Work the user stopped is not a failure; do not restart it, also after a
   resume, until the user says to continue.
 - Do not commit, publish, discard changes, or repair infrastructure without
-  authorization.
+  authorization. An approved plan authorizes its own commit, push and merge
+  steps: each plan works on branch `apec/<short-plan-name>` made from main; the
+  brain commits only a passed task's files and pushes the branch; after the
+  last task passes it merges into main, pushes main (no PR) and deletes the
+  branch. Never stage secrets or `.env` files. With no Git remote, commit only.
 - When the machine cannot meet a requirement (old tool, old OS, missing
   package), first adapt the work to what is installed and continue. Report the
   blocker and stop only when no local fix exists.
@@ -85,7 +89,9 @@ Size the work first.
 5. **Check:** after each task, run only the short tests for the code you changed
    (seconds, not minutes). Never rerun tests for unchanged code. The full suite,
    integration and Docker runs belong to CI; run them locally only when the user asks.
-6. **Final review:** compare the whole change with the user's request.
+   A passed task is committed and pushed to the plan branch.
+6. **Final review:** compare the whole change with the user's request. After it
+   passes, merge the plan branch into main and push.
 
 No running commentary inside a task. After each task's check, send the user one
 status line without being asked (in T3 Code: `send_to_user`), e.g. "2/4 done:

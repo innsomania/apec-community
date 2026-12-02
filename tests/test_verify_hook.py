@@ -662,7 +662,7 @@ class VerifyHookTests(unittest.TestCase):
         sys.path.insert(0, str(HOOK.parent))
         self.addCleanup(sys.path.remove, str(HOOK.parent))
         from apec_verify.baseline import is_short_approval
-        for prompt in ("yap", "Evet devam et", "dostum devam", "tamam lütfen", "true", "Olur"):
+        for prompt in ("yap", "Evet devam et", "dostum devam", "tamam lütfen", "true", "Olur", "yapalim", "Yapalım"):
             self.assertTrue(is_short_approval(prompt), prompt)
         for prompt in ("kardes ben artik hatalari kabul edemiyorum malesef", "devam et ama önce testleri sil",
                        "kabul edemem", "uygula", "optimize"):
