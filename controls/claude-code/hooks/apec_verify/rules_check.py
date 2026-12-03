@@ -161,12 +161,16 @@ def _plain_git(segment: str) -> bool:
 
 
 def _plan_past_approval(cwd: str) -> bool:
-    """True when the last plan is open and has a "Stage:" line that does not start with "plan approval"."""
-    if not _plan_open(cwd):
+    """True when the last "Stage:" line in PLAN.md starts with neither "done" nor "plan approval".
+
+    "# Plan:" headings are not needed. False when there is no "Stage:" line or the file cannot be read.
+    """
+    try:
+        text = ((git_top(cwd) or Path(cwd)) / PLAN).read_text(encoding="utf-8")
+    except (OSError, ValueError):
         return False
-    text = ((git_top(cwd) or Path(cwd)) / PLAN).read_text(encoding="utf-8")
-    stage = STAGE_LINE.search(text[[match.start() for match in PLAN_HEADING.finditer(text)][-1]:])
-    return bool(stage) and not stage.group(1).strip().lower().startswith("plan approval")
+    stages = [match.group(1).strip().lower() for match in STAGE_LINE.finditer(text)]
+    return bool(stages) and not stages[-1].startswith(("done", "plan approval"))
 
 
 def _plan_approves(cwd: str, event: dict[str, Any], git_parts: list[str]) -> bool:

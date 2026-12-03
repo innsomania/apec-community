@@ -693,6 +693,18 @@ class VerifyHookTests(unittest.TestCase):
                                tool_input={"command": command}, transcript_path=str(path))
             self.assertEqual(not self.denied(result), allowed, (stage, command))
 
+    def test_last_stage_line_decides_push_without_a_plan_heading(self):
+        """A later section without "# Plan:" whose "Stage:" is open allows a plain push after an older Done plan."""
+        path = Path(self.temp.name) / "noheading.jsonl"
+        line = {"type": "user", "message": {"role": "user", "content": "bir de log satirini kisalt"}}
+        path.write_text(json.dumps(line) + "\n", encoding="utf-8")
+        (self.project / "PLAN.md").write_text("# Plan: old\nStage: Done 6/6\n\n## Asama 3o: x\nStage: Coding 11/15\n"
+                                              "## Tasks\n- [ ] Fix log line\n")
+        for command in ("git push origin b", "git push origin b:main"):
+            result = self.hook("guard", hook_event_name="PreToolUse", tool_name="Bash",
+                               tool_input={"command": command}, transcript_path=str(path))
+            self.assertFalse(self.denied(result), command)
+
     def test_in_progress_plan_allows_its_own_test_after_a_new_rule(self):
         """A new user rule mid-plan does not deny the in-progress plan's own check; waiting or done plans do."""
         path = Path(self.temp.name) / "rule.jsonl"
