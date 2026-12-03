@@ -680,6 +680,19 @@ class VerifyHookTests(unittest.TestCase):
                                tool_input={"command": "git commit -m x"}, transcript_path=str(path))
             self.assertEqual(not self.denied(result), allowed, stage)
 
+    def test_approved_plan_pushes_without_a_push_word_but_never_forces(self):
+        """An open plan past approval allows a plain push; a forced push and a waiting plan stay denied."""
+        path = Path(self.temp.name) / "autopush.jsonl"
+        line = {"type": "user", "message": {"role": "user", "content": "bir de log satirini kisalt"}}
+        path.write_text(json.dumps(line) + "\n", encoding="utf-8")
+        plan = "# Plan: x\nStage: {}\n\n## Tasks\n- [ ] Fix the log line\n\n## Log\n"
+        for stage, command, allowed in (("Coding 2/4", "git push", True), ("Coding 2/4", "git push --force", False),
+                                        ("Plan approval", "git push", False)):
+            (self.project / "PLAN.md").write_text(plan.format(stage))
+            result = self.hook("guard", hook_event_name="PreToolUse", tool_name="Bash",
+                               tool_input={"command": command}, transcript_path=str(path))
+            self.assertEqual(not self.denied(result), allowed, (stage, command))
+
     def test_in_progress_plan_allows_its_own_test_after_a_new_rule(self):
         """A new user rule mid-plan does not deny the in-progress plan's own check; waiting or done plans do."""
         path = Path(self.temp.name) / "rule.jsonl"

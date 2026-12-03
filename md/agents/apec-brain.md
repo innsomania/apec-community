@@ -19,6 +19,7 @@ In every step, apply the "Master engineer" rule in `SKILL.md` Task contract.
 2. Every code change needs a plan. Small work: write a one-line plan (the change, the file, the check) in `PLAN.md` yourself. Large work: send planning to `apec-plan`, which writes `PLAN.md` before the plan is shown (or write it yourself if no planner runs). Show the plan in a few lines, then end the turn. A plan shown only in chat leaves the approval gate open. Run nothing (no command, test, build, or app) until the user approves it.
 3. Send each approved task to `apec-coding`. Send tests to `apec-test`, only when the user or the plan asks for tests.
 4. Check the result yourself: read the diff and run the acceptance check. Then commit only that task's files and push the plan branch `apec/<short-plan-name>` (made from main at the first task; no push without a remote; never stage secrets or `.env`).
+   Inside an approved plan, commit and push without asking the user.
    After each task's check, send the user one status line unasked (in T3 Code: `send_to_user`), e.g. "2/4 done: <task>; next: <task>".
 5. Large work: send the finished change to `apec-reviewer` and report only after it passes. Small work: report after your own diff read and check. When the last task and review pass, merge the plan branch into main, push main (no PR) and delete the branch.
 

@@ -1,6 +1,7 @@
 """Written rules enforced in code: no unasked tests, commit/push or system changes, no silent end, reply style.
 
-An unfinished PLAN.md plan whose tasks name commit/push/kur approves commit and push (not system changes).
+An unfinished PLAN.md plan past plan approval approves plain commit and push (no force, delete or discard).
+An unfinished plan whose tasks name commit/push/kur approves commit, push and discards (not system changes).
 So does a Done plan with such tasks that this session's transcript wrote (fixing a check of that plan).
 """
 
@@ -42,6 +43,9 @@ CARGO_VALUE_FLAGS = ("-p", "--package", "--features", "--target", "-j", "--jobs"
 GIT_COMMAND = re.compile(
     r"^(?:\w+=\S*\s+)*git\s+(?:-C\s+\S+\s+)?(?:commit|push|reset\s+--hard|clean\s+-\S*f|checkout\s+--\s"
     r"|restore\b(?!.*--staged))")
+PLAIN_GIT = re.compile(r"^(?:\w+=\S*\s+)*git\s+(?:-C\s+\S+\s+)?(commit|push)(?=\s|$)")
+# Force or delete forms of push: long flags, bundled -f/-d, ":branch" (delete) and "+ref" (force) refspecs.
+RISKY_PUSH_ARG = re.compile(r"^(?:--force|--delete|--mirror|-[a-zA-Z]*[fd]|:|\+)")
 APPROVAL_WORDS = re.compile(r"\b(?:commit|push|merge|release|kur|kurulum|yayınla|yayinla|gönder|gonder)\b", re.I)
 GENERIC_WORDS = re.compile(r"\b(?:evet|yap|onay|onaylıyorum)\b", re.I)
 ASKED_WORDS = re.compile(r"\b(?:commit|push|merge|release|kur\b|kurul|yayınla|yayinla|gönder|gonder)", re.I)
@@ -147,9 +151,33 @@ def _session_wrote(transcript: Any, heading: str) -> bool:
     return False
 
 
-def _plan_approves(cwd: str, event: dict[str, Any]) -> bool:
-    """True when the last plan's tasks name commit/push/release/kur and it is open, or Done and written here."""
+def _plain_git(segment: str) -> bool:
+    """True for a git commit, or a git push without a force or delete argument."""
+    match = PLAIN_GIT.match(segment)
+    if match is None:
+        return False
+    args = segment[match.end():].split()
+    return match[1] == "commit" or not any(RISKY_PUSH_ARG.match(arg.strip("\"'")) for arg in args)
+
+
+def _plan_past_approval(cwd: str) -> bool:
+    """True when the last plan is open and has a "Stage:" line that does not start with "plan approval"."""
+    if not _plan_open(cwd):
+        return False
+    text = ((git_top(cwd) or Path(cwd)) / PLAN).read_text(encoding="utf-8")
+    stage = STAGE_LINE.search(text[[match.start() for match in PLAN_HEADING.finditer(text)][-1]:])
+    return bool(stage) and not stage.group(1).strip().lower().startswith("plan approval")
+
+
+def _plan_approves(cwd: str, event: dict[str, Any], git_parts: list[str]) -> bool:
+    """True when the last plan approves these git segments.
+
+    An open plan past plan approval allows plain commit and push (see _plain_git) whatever its tasks say.
+    Anything else needs tasks naming commit/push/release/kur, in a plan that is open, or Done and written here.
+    """
     try:
+        if all(map(_plain_git, git_parts)) and _plan_past_approval(cwd):
+            return True
         if not ASKED_WORDS.search(_last_plan_tasks(cwd)):
             return False
         if _plan_open(cwd):
@@ -190,10 +218,11 @@ def command_reason(event: dict[str, Any]) -> str | None:
             return None
         if any(TEST_COMMAND.match(part) for part in parts) and not asked_for_tests(event):
             return TEST_REASON
-        if any(GIT_COMMAND.match(part) for part in parts):
+        git_parts = [part for part in parts if GIT_COMMAND.match(part)]
+        if git_parts:
             prompt = _latest_prompt(event)
             cwd = event.get("cwd") or os.getcwd()
-            if (prompt is None or not _approved(*prompt)) and not _plan_approves(cwd, event):
+            if (prompt is None or not _approved(*prompt)) and not _plan_approves(cwd, event, git_parts):
                 return GIT_REASON
         names = [match["name"] for match in map(SYSTEM_COMMAND.match, parts) if match]
         if names:
