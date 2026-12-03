@@ -21,9 +21,12 @@ from .claim_check import (
     asked_for_tests,
     git_top,
     unquoted,
+    user_named_tests,
 )
 
 TEST_REASON = "Tests run only when the user asks. The user did not ask for tests in this turn; do not run them."
+BROAD_REASON = ("Full test suites run only when the user asks for them in their own words. "
+                "Run only the tests for the changed code (a file, filter or test name).")
 GIT_REASON = "Commit, push and discarding changes need the user's request in this turn; ask first."
 SYSTEM_REASON = "System settings change only when the user asks for it in this turn; ask first."
 SILENT_REASON = "Reply to the user: say what you did, what is running, or what you need. Never end silently."
@@ -31,6 +34,11 @@ TEST_COMMAND = re.compile(
     r"^(?:\w+=\S*\s+)*(?:pytest|py\.test|python3?\s+-m\s+(?:unittest|pytest)|\S*run_all_checks\S*"
     r"|python3?\s+\S*run_all_checks\S*|flutter\s+test|xcodebuild\b.*\btest\b|(?:npm|yarn|pnpm)\s+(?:run\s+)?test\b"
     r"|go\s+test|cargo\s+test|swift\s+test|dotnet\s+test|gradle\s+test|\S*gradlew\s+test|mvn\s+test)\b")
+REDIRECT = re.compile(r"\d*>>?\s*&?[^\s&]+|<\s*\S+|&\s*$")
+# Runners where only this flag narrows a run.
+FILTER_FLAGS = {"dotnet": "--filter", "swift": "--filter", "xcodebuild": "-only-testing", "gradle": "--tests",
+                "gradlew": "--tests", "mvn": "-Dtest="}
+CARGO_VALUE_FLAGS = ("-p", "--package", "--features", "--target", "-j", "--jobs", "--manifest-path", "--profile")
 GIT_COMMAND = re.compile(
     r"^(?:\w+=\S*\s+)*git\s+(?:-C\s+\S+\s+)?(?:commit|push|reset\s+--hard|clean\s+-\S*f|checkout\s+--\s"
     r"|restore\b(?!.*--staged))")
@@ -53,6 +61,36 @@ STAGE_LINE = re.compile(r"^Stage:\s*(.*)$", re.M)
 
 def _segments(command: str) -> list[str]:
     return [part.strip() for part in re.split(r"&&|\|\||;|\||\n", command) if part.strip()]
+
+
+def _broad_test(segment: str) -> bool:
+    """True when the segment is a test command that runs a whole suite (no file, filter or test name)."""
+    segment = REDIRECT.sub(" ", segment).strip()
+    match = TEST_COMMAND.match(segment)
+    if match is None:
+        return False
+    runner = re.sub(r"^(?:\w+=\S*\s+)*", "", match[0])
+    rest = segment[match.end():]
+    args = rest.split()
+    tool = Path(runner.split()[0]).name
+    if "run_all_checks" in runner:
+        return True
+    if runner.endswith("unittest"):
+        return "discover" in args or all(arg.startswith("-") for arg in args)
+    if runner.endswith(("pytest", "py.test")):
+        return not any(arg.startswith("-k") or (not arg.startswith("-") and (".py" in arg or "::" in arg))
+                       for arg in args)
+    if tool in ("npm", "yarn", "pnpm"):
+        return not rest.strip()  # "test:unit" or any further argument is another or a narrowed run
+    if tool == "go":
+        return "./..." in args
+    if tool == "flutter":
+        return not any(".dart" in arg for arg in args)
+    if tool == "cargo":
+        return not any(not arg.startswith("-") and before not in CARGO_VALUE_FLAGS
+                       for before, arg in zip(["", *args], args, strict=False))
+    flag = FILTER_FLAGS.get(tool)
+    return flag is not None and not any(word.startswith(flag) for word in segment.split())
 
 
 def _latest_prompt(event: dict[str, Any]) -> tuple[str, list[dict[str, Any]]] | None:
@@ -133,15 +171,23 @@ def _approved(text: str, before: list[dict[str, Any]]) -> bool:
 
 
 def command_reason(event: dict[str, Any]) -> str | None:
-    """Deny reason for an unasked test run, commit, push, discard or system change in a Bash call. Fails open."""
+    """Deny reason for an unasked test run, commit, push, discard or system change in a Bash call. Fails open.
+
+    A full-suite run needs the user's own words and is always denied in a worker; workers skip the other rules.
+    """
     try:
-        if event.get("tool_name") != "Bash" or os.environ.get("APEC_WORKER") == "1":
+        if event.get("tool_name") != "Bash":
             return None
         tool_input = event.get("tool_input")
         command = tool_input.get("command") if isinstance(tool_input, dict) else None
         if not isinstance(command, str):
             return None
         parts = _segments(command)
+        worker = os.environ.get("APEC_WORKER") == "1"
+        if any(_broad_test(part) for part in parts) and (worker or not user_named_tests(event)):
+            return BROAD_REASON
+        if worker:
+            return None
         if any(TEST_COMMAND.match(part) for part in parts) and not asked_for_tests(event):
             return TEST_REASON
         if any(GIT_COMMAND.match(part) for part in parts):

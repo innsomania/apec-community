@@ -177,6 +177,27 @@ def _plan_in_progress(cwd: str | Path) -> bool:
         return False
 
 
+def user_named_tests(event: dict[str, Any]) -> bool:
+    """True when the latest real user prompt or a later AskUserQuestion answer has a test word. Fails toward False.
+
+    Stricter than asked_for_tests: short approvals and plan-proposed tests do not count.
+    """
+    try:
+        transcript = event.get("transcript_path")
+        entries = _entries(transcript) if isinstance(transcript, str) and transcript else None
+        for index in range(len(entries or []) - 1, -1, -1):
+            entry = (entries or [])[index]
+            if not _is_prompt(entry):
+                continue
+            text = _text(_blocks(entry))
+            if text.lstrip().startswith("<task-notification>"):
+                continue
+            return _mentions_tests(text) or _mentions_tests(_answers((entries or [])[index + 1:]))
+        return False
+    except Exception:  # noqa: BLE001 - fail toward not running tests
+        return False
+
+
 def asked_for_tests(event: dict[str, Any]) -> bool:
     """True when the user asks for tests or verification. Fails toward False.
 

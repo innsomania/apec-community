@@ -690,8 +690,23 @@ class VerifyHookTests(unittest.TestCase):
         for stage, allowed in (("Coding 1/2", True), ("Done", False), ("Plan approval", False)):
             (self.project / "PLAN.md").write_text(plan.format(stage))
             result = self.hook("guard", hook_event_name="PreToolUse", tool_name="Bash",
-                               tool_input={"command": "pytest"}, transcript_path=str(path))
+                               tool_input={"command": "pytest tests/test_verify_hook.py"}, transcript_path=str(path))
             self.assertEqual(not self.denied(result), allowed, stage)
+
+    def test_full_suite_runs_need_the_users_own_words(self):
+        """A short approval of a plan with tests allows a targeted run only; a worker never runs the full suite."""
+        (self.project / "PLAN.md").write_text("# Plan: x\nStage: Coding\n\n## Tasks\n- [ ] dotnet test all\n")
+        path = Path(self.temp.name) / "broad.jsonl"
+        broad, narrow = "dotnet test 2>&1 | tail -5", "dotnet test --filter X"
+        for prompt, command, worker, allowed in (
+                ("yap", broad, False, False), ("yap", narrow, False, True), ("run all tests", broad, False, True),
+                ("testleri çalıştır", broad, False, True), ("run all tests", broad, True, False)):
+            line = {"type": "user", "message": {"role": "user", "content": prompt}}
+            path.write_text(json.dumps(line) + "\n", encoding="utf-8")
+            self.worker_env = worker
+            result = self.hook("guard", hook_event_name="PreToolUse", tool_name="Bash",
+                               tool_input={"command": command}, transcript_path=str(path))
+            self.assertEqual(not self.denied(result), allowed, (prompt, command, worker))
 
     def test_done_plan_written_this_session_approves_commit(self):
         """A Done plan listing "Commit, push" approves a commit only when this session wrote that plan."""
