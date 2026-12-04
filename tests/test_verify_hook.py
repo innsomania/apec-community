@@ -1,5 +1,6 @@
 """Verification hook checks run against disposable git projects only."""
 
+import hashlib
 import json
 import os
 import re
@@ -96,6 +97,21 @@ class VerifyHookTests(unittest.TestCase):
         manifest = json.loads((self.project / ".apec" / "apec.json").read_text())
         self.assertEqual(manifest["format"], 1)
         self.assertEqual(rules.read_bytes(), before)
+
+    def test_git_snapshot_and_fingerprint_skip_untracked_apec_files(self):
+        sys.path.insert(0, str(HOOK.parent))
+        self.addCleanup(sys.path.remove, str(HOOK.parent))
+        from apec_verify.snapshot import fingerprint, snapshot
+
+        self.git_init()
+        before = fingerprint(self.project)
+        (self.project / ".apec" / "tasks").mkdir()
+        (self.project / ".apec" / "tasks" / "big.bin").write_text("task data\n")
+        self.assertNotIn(".apec/tasks/big.bin", snapshot(self.project)["files"])
+        self.assertEqual(fingerprint(self.project), before)
+        (self.project / "extra.txt").write_text("new\n")
+        self.assertIn("extra.txt", snapshot(self.project)["files"])
+        self.assertNotEqual(fingerprint(self.project), before)
 
     def run_count(self):
         return len(self.runs.read_text().splitlines()) if self.runs.exists() else 0
@@ -674,11 +690,12 @@ class VerifyHookTests(unittest.TestCase):
         lines = [{"type": "user", "message": {"role": "user", "content": "bir de log satirini kisalt"}}]
         path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
         plan = "# Plan: x\nStage: {}\n\n## Tasks\n- [ ] Commit, push, install.py release\n\n## Log\n"
-        for stage, allowed in (("Coding", True), ("Done", False)):
+        for stage, command, allowed in (("Coding", "git commit -m x", True), ("Done", "git commit -m x", True),
+                                        ("Done", "git reset --hard", False)):
             (self.project / "PLAN.md").write_text(plan.format(stage))
             result = self.hook("guard", hook_event_name="PreToolUse", tool_name="Bash",
-                               tool_input={"command": "git commit -m x"}, transcript_path=str(path))
-            self.assertEqual(not self.denied(result), allowed, stage)
+                               tool_input={"command": command}, transcript_path=str(path))
+            self.assertEqual(not self.denied(result), allowed, (stage, command))
 
     def test_approved_plan_pushes_without_a_push_word_but_never_forces(self):
         """An open plan past approval allows a plain push; a forced push and a waiting plan stay denied."""
@@ -734,18 +751,45 @@ class VerifyHookTests(unittest.TestCase):
             self.assertEqual(not self.denied(result), allowed, (prompt, command, worker))
 
     def test_done_plan_written_this_session_approves_commit(self):
-        """A Done plan listing "Commit, push" approves a commit only when this session wrote that plan."""
-        (self.project / "PLAN.md").write_text("# Plan: x\nStage: Done\n\n## Tasks\n- [x] Commit, push\n\n## Log\n")
+        """A Done plan listing "Commit, push" approves a commit; a plan at "Plan approval" without those words does not."""
+        done = "# Plan: x\nStage: Done\n\n## Tasks\n- [x] Commit, push\n\n## Log\n"
+        waiting = "# Plan: x\nStage: Plan approval\n\n## Tasks\n- [ ] Fix\n\n## Log\n"
         prompt = {"type": "user", "message": {"role": "user", "content": "bir kural daha"}}
         wrote = {"type": "assistant", "message": {"role": "assistant", "content": [
             {"type": "tool_use", "id": "t1", "name": "Write",
              "input": {"file_path": "PLAN.md", "content": "# Plan: x\nStage: Coding\n"}}]}}
-        for lines, allowed in (([prompt, wrote], True), ([prompt], False)):
+        for plan, lines, allowed in ((done, [prompt, wrote], True), (waiting, [prompt], False)):
+            (self.project / "PLAN.md").write_text(plan)
             path = Path(self.temp.name) / "done.jsonl"
             path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
             result = self.hook("guard", hook_event_name="PreToolUse", tool_name="Bash",
                                tool_input={"command": "git commit -m x"}, transcript_path=str(path))
             self.assertEqual(not self.denied(result), allowed, len(lines))
+
+    def plain_git_denied(self, plan, command):
+        """Whether the guard denies command under this PLAN.md after a prompt without commit or push words."""
+        path = Path(self.temp.name) / "plain.jsonl"
+        line = {"type": "user", "message": {"role": "user", "content": "bir de log satirini kisalt"}}
+        path.write_text(json.dumps(line) + "\n", encoding="utf-8")
+        (self.project / "PLAN.md").write_text(plan)
+        return self.denied(self.hook("guard", hook_event_name="PreToolUse", tool_name="Bash",
+                                     tool_input={"command": command}, transcript_path=str(path)))
+
+    DONE_THEN_SMALL = "# Plan: old\nStage: Done 15/15\n\n## O20c seed README\n- [ ] update README\n"
+
+    def test_done_stage_before_a_small_plan_section_allows_plain_commit_and_push(self):
+        for command in ("git push origin b:main", "git commit -m x"):
+            self.assertFalse(self.plain_git_denied(self.DONE_THEN_SMALL, command), command)
+
+    def test_session_approval_marker_denies_push(self):
+        self.state.mkdir()
+        (self.state / f"{hashlib.sha256(b's1').hexdigest()[:24]}.approval").write_text("plan")
+        self.assertTrue(self.plain_git_denied(self.DONE_THEN_SMALL, "git push origin b:main"))
+
+    def test_waiting_stage_denies_push_and_force_stays_denied(self):
+        waiting = self.DONE_THEN_SMALL + "Stage: Plan approval\n"
+        self.assertTrue(self.plain_git_denied(waiting, "git push origin b"))
+        self.assertTrue(self.plain_git_denied(self.DONE_THEN_SMALL, "git push --force origin b"))
 
     def test_plan_only_turn_arms_the_gate_only_for_a_waiting_plan(self):
         """Writing to an approved or finished plan does not arm the approval gate; a new plan does."""

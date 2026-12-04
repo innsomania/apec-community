@@ -17,12 +17,17 @@ def generated(name: str) -> bool:
     return name.endswith(".pyc") or any(part in CACHE_DIRS for part in name.split("/"))
 
 
+def _apec(name: str) -> bool:
+    """A path in APEC's own `.apec/` folder: never hashed, it can hold gigabytes of task files."""
+    return name == ".apec" or name.startswith(".apec/")
+
+
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(["git", *args], cwd=root, capture_output=True, timeout=30, check=False)
 
 
 def fingerprint(root: Path) -> str | None:
-    """Hash of HEAD, tracked changes and untracked files; None outside a git work tree."""
+    """Hash of HEAD, tracked changes and untracked files outside `.apec/`; None outside a git work tree."""
     if _git(root, "rev-parse", "--is-inside-work-tree").returncode != 0:
         return None
     digest = hashlib.sha256()
@@ -32,6 +37,8 @@ def fingerprint(root: Path) -> str | None:
     digest.update(_git(root, "diff", "--binary", "--cached").stdout)
     untracked = _git(root, "ls-files", "--others", "--exclude-standard", "-z").stdout
     for name in filter(None, untracked.split(b"\0")):
+        if _apec(os.fsdecode(name)):
+            continue
         path = root / os.fsdecode(name)
         digest.update(name)
         if path.is_symlink():
@@ -43,7 +50,7 @@ def fingerprint(root: Path) -> str | None:
 
 
 def snapshot(root: Path) -> State | None:
-    """Hash dirty/untracked Git paths, or a bounded project walk outside Git."""
+    """Hash dirty/untracked Git paths, or a bounded project walk outside Git; `.apec/` is skipped."""
     files: dict[str, str] = {}
     if _git(root, "rev-parse", "--is-inside-work-tree").returncode != 0:
         ignored = {".git", ".hg", ".svn", ".venv", "venv", "node_modules", ".next", "dist", "build", *CACHE_DIRS}
@@ -59,7 +66,7 @@ def snapshot(root: Path) -> State | None:
             for name in sorted(names):
                 path = base / name
                 relative = path.relative_to(root).as_posix()
-                if relative == ".apec" or relative.startswith(".apec/"):
+                if _apec(relative):
                     continue
                 try:
                     if path.is_symlink():
@@ -84,9 +91,9 @@ def snapshot(root: Path) -> State | None:
         if entry[:1] in (b"R", b"C"):
             original = os.fsdecode(entries[index]) if index < len(entries) else ""
             index += 1  # the original path of a rename or copy
-            if original and entry[:1] == b"R" and not generated(original):
+            if original and entry[:1] == b"R" and not generated(original) and not _apec(original):
                 files[original] = "<absent>"  # a rename deletes the old path
-        if generated(name):
+        if generated(name) or _apec(name):
             continue
         path = root / name
         try:

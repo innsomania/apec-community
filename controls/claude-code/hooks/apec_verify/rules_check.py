@@ -1,6 +1,6 @@
 """Written rules enforced in code: no unasked tests, commit/push or system changes, no silent end, reply style.
 
-An unfinished PLAN.md plan past plan approval approves plain commit and push (no force, delete or discard).
+A PLAN.md approves plain commit and push (no force, delete or discard) unless a plan waits for approval.
 An unfinished plan whose tasks name commit/push/kur approves commit, push and discards (not system changes).
 So does a Done plan with such tasks that this session's transcript wrote (fixing a check of that plan).
 """
@@ -24,6 +24,7 @@ from .claim_check import (
     unquoted,
     user_named_tests,
 )
+from .state import approval_path
 
 TEST_REASON = "Tests run only when the user asks. The user did not ask for tests in this turn; do not run them."
 BROAD_REASON = ("Full test suites run only when the user asks for them in their own words. "
@@ -160,27 +161,31 @@ def _plain_git(segment: str) -> bool:
     return match[1] == "commit" or not any(RISKY_PUSH_ARG.match(arg.strip("\"'")) for arg in args)
 
 
-def _plan_past_approval(cwd: str) -> bool:
-    """True when the last "Stage:" line in PLAN.md starts with neither "done" nor "plan approval".
+def _no_plan_waiting(cwd: str, event: dict[str, Any]) -> bool:
+    """True when PLAN.md is readable and no plan waits for the user's approval.
 
-    "# Plan:" headings are not needed. False when there is no "Stage:" line or the file cannot be read.
+    A plan waits when the session's approval marker exists or the last "Stage:" line starts with "plan approval".
+    A "Done" stage does not block, and no "Stage:" line is needed. False when the file cannot be read.
     """
     try:
         text = ((git_top(cwd) or Path(cwd)) / PLAN).read_text(encoding="utf-8")
+        if approval_path(event.get("session_id", "")).exists():
+            return False
     except (OSError, ValueError):
         return False
     stages = [match.group(1).strip().lower() for match in STAGE_LINE.finditer(text)]
-    return bool(stages) and not stages[-1].startswith(("done", "plan approval"))
+    return not (stages and stages[-1].startswith("plan approval"))
 
 
 def _plan_approves(cwd: str, event: dict[str, Any], git_parts: list[str]) -> bool:
     """True when the last plan approves these git segments.
 
-    An open plan past plan approval allows plain commit and push (see _plain_git) whatever its tasks say.
+    A PLAN.md with no plan waiting (see _no_plan_waiting) allows plain commit and push (see _plain_git)
+    whatever its stage or tasks say.
     Anything else needs tasks naming commit/push/release/kur, in a plan that is open, or Done and written here.
     """
     try:
-        if all(map(_plain_git, git_parts)) and _plan_past_approval(cwd):
+        if all(map(_plain_git, git_parts)) and _no_plan_waiting(cwd, event):
             return True
         if not ASKED_WORDS.search(_last_plan_tasks(cwd)):
             return False
