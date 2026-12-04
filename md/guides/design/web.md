@@ -16,6 +16,19 @@
 - Base UI primitive behavior: `base-ui/packages/react/src/`.
 - Radix primitive behavior: `radix-primitives/packages/react/`.
 
+## Agent tools for shadcn
+- MCP server: `npx shadcn@latest mcp init --client claude`. Only when the user asks: it changes host config.
+- Docs index: <https://ui.shadcn.com/llms.txt>.
+
+## Other libraries
+- React Aria Components (Adobe, Apache-2.0): accessible headless alternative. Only if the project uses it or the user picks it.
+  Source: `react-aria/packages/react-aria-components/src/`.
+- Magic UI (MIT, shadcn-compatible registry): animated and marketing components. Install with the shadcn CLI as its docs say.
+  Source: `magicui/apps/www/registry/`. Agent notes: `magicui/skills/magic-ui/SKILL.md`.
+- Toasts: Sonner, shadcn's toast component. Source: `sonner/src/`.
+- Drawers: Vaul is unmaintained (README; last release 2025-10). Prefer the project's own drawer or Base UI's.
+  Read `vaul/src/` only for an existing Vaul project.
+
 ## Official docs
 - <https://ui.shadcn.com/docs>
 - <https://base-ui.com>

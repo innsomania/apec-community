@@ -12,6 +12,15 @@ REPOS: dict[str, str] = {
     "shadcn-ui": "https://github.com/shadcn-ui/ui.git",
     "base-ui": "https://github.com/mui/base-ui.git",
     "radix-primitives": "https://github.com/radix-ui/primitives.git",
+    "emil-skills": "https://github.com/emilkowalski/skills.git",
+    "sonner": "https://github.com/emilkowalski/sonner.git",
+    "vaul": "https://github.com/emilkowalski/vaul.git",
+    "magicui": "https://github.com/magicuidesign/magicui.git",
+    "react-aria": "https://github.com/adobe/react-spectrum.git",
+    "taste-skill": "https://github.com/Leonxlnx/taste-skill.git",
+    "impeccable": "https://github.com/pbakaus/impeccable.git",
+    "swiftui-pro": "https://github.com/twostraws/SwiftUI-Agent-Skill.git",
+    "react-native-reusables": "https://github.com/founded-labs/react-native-reusables.git",
 }
 DEFAULT_HOME = "~/Apec Design"
 TIMEOUT = 120.0
