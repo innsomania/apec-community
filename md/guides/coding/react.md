@@ -8,6 +8,7 @@ Inspect `package.json`, the lockfile, TypeScript configuration, build framework,
 - Follow the framework's server/client data boundary. Keep credentials and server-only operations out of browser bundles.
 - Handle relevant loading, empty, error, and success states. Use semantic controls, labels, keyboard behavior, and focus management for the changed interaction.
 - Reuse existing state and data-fetching libraries; add a dependency only for an actual requirement.
+- For new or changed screens and components, follow the [design guide](../design/index.md).
 
 Verification: use the repository's configured runner and a targeted component or behavior test. Test user-visible outcomes instead of component internals. Use existing browser automation for changed navigation or interactions when it adds necessary coverage. Do not substitute a successful build for an interaction test.
 

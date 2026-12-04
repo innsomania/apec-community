@@ -171,6 +171,7 @@ available in context. Paths are relative to this skill directory.
   [React](md/guides/coding/react.md), [React Native](md/guides/coding/react-native.md),
   [Dart](md/guides/coding/dart.md), [Swift](md/guides/coding/swift.md), [C++](md/guides/coding/cpp.md).
   Other stacks use project conventions and the common loop.
+- UI work that adds or changes screens or components: [design](md/guides/design/index.md).
 - Test strategy questions: [verification](md/guides/test.md).
 - Changes to authentication, authorization, untrusted input, secrets, or trust
   boundaries: [security](md/guides/security.md); assess only the affected boundary.

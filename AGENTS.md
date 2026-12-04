@@ -16,6 +16,7 @@ Engineering workflow plus runtime controls for Claude Code. Read this first; rea
 - `md/hooks.md`: before changing the hook.
 - `md/guides/engineering/index.md`: planning, design, analysis; routes to `md/guides/engineering/`.
 - `md/guides/coding/workflow.md`: before implementing code; then one stack guide in `md/guides/coding/` (cpp, dart, dotnet, react, react-native, swift).
+- `md/guides/design/index.md`: UI work that adds or changes screens or components.
 - `md/guides/test.md`: choosing or running tests.
 - `md/guides/security.md`: change touches a security boundary.
 - `md/catalog.md`: before changing `catalog/skills.json`.
