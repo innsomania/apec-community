@@ -8,7 +8,7 @@ When: any UI work that adds or changes screens or components.
 - If it reports offline, continue with the local copy and tell the user how old it is.
 
 ## Library folder
-- Read-only reference clones: `shadcn-ui`, `base-ui`, `radix-primitives`, `react-aria`, `magicui`, `sonner`, `vaul`.
+- Read-only reference clones: `shadcn-ui`, `base-ui`, `radix-primitives`, `react-aria`, `magicui`, `rareui`, `sonner`, `vaul`.
 - Also: `emil-skills`, `taste-skill`, `impeccable`, `swiftui-pro`, `react-native-reusables`.
 - Read component source and examples there.
 - Never edit the folder or copy it into a project.

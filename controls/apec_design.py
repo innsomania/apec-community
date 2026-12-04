@@ -16,6 +16,7 @@ REPOS: dict[str, str] = {
     "sonner": "https://github.com/emilkowalski/sonner.git",
     "vaul": "https://github.com/emilkowalski/vaul.git",
     "magicui": "https://github.com/magicuidesign/magicui.git",
+    "rareui": "https://github.com/Codewithswappy/ShitUI.git",
     "react-aria": "https://github.com/adobe/react-spectrum.git",
     "taste-skill": "https://github.com/Leonxlnx/taste-skill.git",
     "impeccable": "https://github.com/pbakaus/impeccable.git",

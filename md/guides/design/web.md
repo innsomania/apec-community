@@ -25,6 +25,8 @@
   Source: `react-aria/packages/react-aria-components/src/`.
 - Magic UI (MIT, shadcn-compatible registry): animated and marketing components. Install with the shadcn CLI as its docs say.
   Source: `magicui/apps/www/registry/`. Agent notes: `magicui/skills/magic-ui/SKILL.md`.
+- RareUI, now named ShitUI (MIT + Commons Clause + Attribution: free to use, not to resell the components): animated components, shadcn registry `@shitui`. Install: `npx shadcn@latest add @shitui/<component>`.
+  Source: `rareui/components/shitui/`.
 - Toasts: Sonner, shadcn's toast component. Source: `sonner/src/`.
 - Drawers: Vaul is unmaintained (README; last release 2025-10). Prefer the project's own drawer or Base UI's.
   Read `vaul/src/` only for an existing Vaul project.
