@@ -15,6 +15,7 @@ HOOKS = Path(__file__).resolve().parents[1] / "controls" / "claude-code" / "hook
 sys.path.insert(0, str(HOOKS))
 
 from apec_verify import output  # noqa: E402
+from apec_verify.background_check import stop_reason  # noqa: E402
 from apec_verify.guard import guard  # noqa: E402
 from apec_verify.stop import stop  # noqa: E402
 
@@ -59,6 +60,13 @@ class BackgroundCheckTests(unittest.TestCase):
 
     def test_stop_blocks_with_running_job(self):
         self.assertEqual(self.run_stop([PROMPT, START, RESULT, TEXT]), "block")
+
+    def test_dev_server_does_not_block_stop(self):
+        server = {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "tu1", "name": "Bash",
+             "input": {"command": "npm run dev", "run_in_background": True}}]}}
+        path = self.transcript([PROMPT, server, RESULT, TEXT])
+        self.assertIsNone(stop_reason({"hook_event_name": "Stop", "transcript_path": path}))
 
     def test_stop_passes_after_completion(self):
         self.assertIsNone(self.run_stop([PROMPT, START, RESULT, DONE, TEXT]))

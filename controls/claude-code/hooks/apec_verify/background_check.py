@@ -4,6 +4,7 @@ Transcript format (Claude Code): a `tool_use` with `input.run_in_background == t
 "running in background with ID: <id>" (or "moved to the background (ID: <id>)", "agentId: <id>"); its end arrives
 as a `<task-notification>` with `<task-id>`, `<tool-use-id>` and `<status>` in a queue-operation, attachment or
 user entry.
+Exception: a background job whose command starts a dev or preview server does not block turn end.
 """
 
 import json
@@ -25,6 +26,12 @@ STOP_TOOLS = ("TaskStop", "KillShell", "KillBash")  # a stopped job sends no com
 DENIAL_PATTERN = re.compile(r"hook (?:error|denied|blocked)|PreToolUse:\w+ hook|"
                             r"is still running\. Wait for it to finish first", re.I)
 DONE_PATTERN = re.compile(r"<task-notification>(.*?)</task-notification>", re.S)
+# matched only where a command starts, so e.g. `npm install vite` is not a server
+SERVER_PATTERN = re.compile(
+    r"(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*(?:(?:nohup|npx|bunx|bundle exec|python3? -m)\s+)?"
+    r"(?:(?:npm|pnpm|yarn|bun) run (?:dev|start|preview|serve)|(?:bun|pnpm|yarn) dev"
+    r"|vite(?![^;&|\n]*\sbuild\b)|next (?:dev|start)|astro dev|python3? -m http\.server"
+    r"|flask run|uvicorn|rails (?:s|server)|php -S|serve|expo start)(?=$|[\s;&|):])")
 
 
 def _result_text(block: dict[str, Any]) -> str:
@@ -42,7 +49,10 @@ def _label(tool_input: dict[str, Any]) -> str:
 
 
 def _jobs(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Background jobs in order: label, tool-use id, task id (or ""), start index, started and finished flags."""
+    """Background jobs in order: label, tool-use id, task id (or ""), start index, started and finished flags.
+
+    A job started with `run_in_background` also carries its `input.command` (or "").
+    """
     jobs: dict[str, dict[str, Any]] = {}
     agents: dict[str, str] = {}
     stops: dict[str, str] = {}  # stop call's tool-use id -> id of the job it stops
@@ -80,7 +90,7 @@ def _jobs(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 # not running yet: the call may still be under the PreToolUse check, or get denied
                 jobs[str(block.get("id"))] = {"label": _label(block["input"]), "tool": str(block.get("id")),
                                               "task": "", "start": index, "started": False, "done": False,
-                                              "time": stamp}
+                                              "time": stamp, "command": str(block["input"].get("command") or "")}
             elif block.get("type") == "tool_result" and str(block.get("tool_use_id")) in jobs:
                 if block.get("is_error") is True or DENIAL_PATTERN.search(_result_text(block)):
                     continue
@@ -137,11 +147,13 @@ def _recent(stamp: Any) -> bool:
         return False
 
 
-def _running(entries: list[dict[str, Any]], this_turn_only: bool) -> list[str]:
+def _running(entries: list[dict[str, Any]], this_turn_only: bool, skip_servers: bool = False) -> list[str]:
     start = _turn_start(entries)
     out = []
     for job in _jobs(entries):
         if job["done"] or not job["started"]:
+            continue
+        if skip_servers and SERVER_PATTERN.search(job.get("command", "")):
             continue
         if job["start"] >= start or (job["task"] and not this_turn_only and _recent(job.get("time"))):
             out.append(job["label"])
@@ -163,7 +175,7 @@ def running_background_jobs(event: dict[str, Any]) -> list[str]:
 
 
 def stop_reason(event: dict[str, Any]) -> str | None:
-    """The block reason for a main-session Stop with running background work from this turn."""
+    """The block reason for a main-session Stop with running background work (servers excepted) from this turn."""
     try:
         if event.get("hook_event_name") != "Stop" or os.environ.get("APEC_WORKER") == "1":
             return None
@@ -172,7 +184,7 @@ def stop_reason(event: dict[str, Any]) -> str | None:
         entries = _load(event)
         if entries is None:
             return None
-        running = _running(entries, True)
+        running = _running(entries, True, skip_servers=True)
         return f"{STOP_REASON} Still running: {'; '.join(running)}" if running else None
     except Exception:  # noqa: BLE001 - fail open
         return None
